@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import json
 import warnings
 
@@ -6,7 +8,8 @@ import pytest
 from jose import jwk, jws
 from jose.backends import RSAKey
 from jose.constants import ALGORITHMS
-from jose.exceptions import JWSError
+from jose.exceptions import JOSEError, JWSError
+from jose.utils import base64url_encode
 
 try:
     from jose.backends.cryptography_backend import CryptographyRSAKey
@@ -124,6 +127,30 @@ class TestHMAC:
     def test_unsupported_alg(self, payload):
         with pytest.raises(JWSError):
             jws.sign(payload, "secret", algorithm="SOMETHING")
+
+    @pytest.mark.parametrize("key", ["", b""])
+    def test_empty_key_sign(self, payload, key):
+        with pytest.raises(JWSError):
+            jws.sign(payload, key, algorithm=ALGORITHMS.HS256)
+
+    @pytest.mark.parametrize(
+        "key",
+        [
+            pytest.param("", id="str"),
+            pytest.param(b"", id="bytes"),
+            pytest.param({"kty": "oct", "k": ""}, id="jwk"),
+            pytest.param('{"kty": "oct", "k": ""}', id="jwk-json"),
+            pytest.param({"keys": [{"kty": "oct", "k": ""}]}, id="jwk-set"),
+        ],
+    )
+    def test_empty_key_forged_token(self, payload, key):
+        # A token signed with an empty HMAC secret must not verify against an empty key.
+        signing_input = b".".join([base64url_encode(b'{"alg":"HS256","typ":"JWT"}'), base64url_encode(payload)])
+        signature = hmac.new(b"", signing_input, hashlib.sha256).digest()
+        token = b".".join([signing_input, base64url_encode(signature)]).decode("utf-8")
+
+        with pytest.raises(JOSEError):
+            jws.verify(token, key, ALGORITHMS.HS256)
 
     def test_add_headers(self, payload):
         additional_headers = {"test": "header"}

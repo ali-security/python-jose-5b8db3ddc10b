@@ -1,4 +1,6 @@
 import base64
+import hashlib
+import hmac
 import json
 from datetime import datetime, timedelta
 
@@ -12,7 +14,8 @@ except ImportError:
 import pytest
 
 from jose import jws, jwt
-from jose.exceptions import JWTError
+from jose.exceptions import JOSEError, JWTError
+from jose.utils import base64url_encode
 
 
 @pytest.fixture
@@ -182,6 +185,21 @@ class TestJWT:
         verified_data = jwt.decode(token, key, algorithms=["HS256"])
         assert "testkey" in verified_data.keys()
         assert verified_data["testkey"] == "testvalue"
+
+    @pytest.mark.parametrize("key", ["", b""])
+    def test_empty_key(self, key):
+        with pytest.raises(JOSEError):
+            jwt.encode({"admin": True}, key, algorithm="HS256")
+
+        # A token forged with an empty HMAC secret must not decode with an empty key.
+        signing_input = b".".join(
+            [base64url_encode(b'{"alg":"HS256","typ":"JWT"}'), base64url_encode(b'{"admin":true}')]
+        )
+        signature = hmac.new(b"", signing_input, hashlib.sha256).digest()
+        token = b".".join([signing_input, base64url_encode(signature)]).decode("utf-8")
+
+        with pytest.raises(JOSEError):
+            jwt.decode(token, key, algorithms=["HS256"])
 
     def test_leeway_is_int(self):
         pass

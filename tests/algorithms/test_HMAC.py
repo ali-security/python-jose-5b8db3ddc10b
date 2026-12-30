@@ -59,6 +59,27 @@ class TestHMACAlgorithm:
         with pytest.raises(JOSEError):
             key_class(key, ALGORITHMS.HS256)
 
+    @pytest.mark.parametrize("key_class", HMAC_KEY_CLASSES)
+    @pytest.mark.parametrize("algorithm", (ALGORITHMS.HS256, ALGORITHMS.HS384, ALGORITHMS.HS512))
+    @pytest.mark.parametrize("key", (pytest.param("", id="str"), pytest.param(b"", id="bytes")))
+    def test_empty_key(self, key_class, algorithm, key):
+        with pytest.raises(JOSEError):
+            key_class(key, algorithm)
+
+    @pytest.mark.parametrize("key_class", HMAC_KEY_CLASSES)
+    @pytest.mark.parametrize("k", (pytest.param("", id="empty"), pytest.param("==", id="padding-only")))
+    def test_empty_jwk_key(self, key_class, k):
+        with pytest.raises(JOSEError):
+            key_class({"kty": "oct", "k": k}, ALGORITHMS.HS256)
+
+    @pytest.mark.parametrize("key_class", HMAC_KEY_CLASSES)
+    def test_non_empty_key(self, key_class):
+        key = key_class(b"\x00", ALGORITHMS.HS256)
+        assert key.verify(b"msg", key.sign(b"msg"))
+
+        key = key_class({"kty": "oct", "k": "AA"}, ALGORITHMS.HS256)
+        assert key.prepared_key == b"\x00"
+
     def test_to_dict(self):
         passphrase = "The quick brown fox jumps over the lazy dog"
         encoded = "VGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZw"
