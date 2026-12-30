@@ -4,6 +4,7 @@ import re
 
 from jose import jwt
 from jose.backends import ECKey
+from jose.backends.native import HMACKey
 from jose.constants import ALGORITHMS
 from jose.exceptions import JOSEError, JWKError
 
@@ -93,6 +94,23 @@ def _backend_exception_types():
 def test_key_from_ecdsa():
     key = ecdsa.SigningKey.from_pem(private_key)
     assert not ECKey(key, ALGORITHMS.ES256).is_public()
+
+
+@pytest.mark.ecdsa
+@pytest.mark.skipif(None in (ECDSAECKey, ecdsa), reason="python-ecdsa backend not available")
+def test_ecdsa_key_without_pem_armor_rejected():
+    pem = ecdsa.SigningKey.from_pem(private_key).get_verifying_key().to_pem().decode()
+    bare = "".join(line for line in pem.splitlines() if not line.startswith("-----"))
+
+    # Without the armor the key would also pass HMACKey's asymmetric key
+    # check, so the same public key string could verify an HS256 token.
+    with pytest.raises(JWKError):
+        ECDSAECKey(bare, ALGORITHMS.ES256)
+    # "EC PUBLIC KEY" is a recognised PEM label, so HMACKey refuses it as a secret.
+    with pytest.raises(JWKError):
+        HMACKey(pem.replace("PUBLIC KEY", "EC PUBLIC KEY"), ALGORITHMS.HS256)
+
+    assert ECDSAECKey(pem, ALGORITHMS.ES256).is_public()
 
 
 @pytest.mark.cryptography
@@ -235,7 +253,7 @@ def test_incorrect_public_key_hmac_signing():
     def b64(x):
         return base64.urlsafe_b64encode(x).replace(b"=", b"")
 
-    KEY = CryptographyEc.generate_private_key(CryptographyEc.SECP256R1)
+    KEY = CryptographyEc.generate_private_key(CryptographyEc.SECP256R1())
     PUBKEY = KEY.public_key().public_bytes(
         encoding=serialization.Encoding.OpenSSH,
         format=serialization.PublicFormat.OpenSSH,
